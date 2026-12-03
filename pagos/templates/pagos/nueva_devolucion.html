@@ -53,14 +53,17 @@
             </div>
 
             <div class="group full">
-                <label>Buscar pago original</label>
-                <form method="GET" class="search-box">
+                <label for="buscar_pago">Pago original (obligatorio)</label>
+                <form method="GET" class="search-box" id="buscar-pagos">
                     <input
                         class="control"
                         type="search"
+                        id="buscar_pago"
                         name="buscar_pago"
+                        aria-controls="pago_original_id"
+                        aria-describedby="resultados-pagos"
                         value="{{ busqueda_pago }}"
-                        placeholder="Buscar por paciente, monto, concepto o ID. Ej: Andrés, 17000 o #302"
+                        placeholder="Escribí el nombre o apellido del paciente"
                         autocomplete="off"
                     >
                     <input type="hidden" name="next" value="{{ initial.next }}">
@@ -71,22 +74,19 @@
                     <button type="submit" class="btn-search">🔎 Buscar</button>
                 </form>
                 <div class="search-meta">
-                    <span>
+                    <span id="resultados-pagos" role="status">
                         {% if busqueda_pago %}
                             {{ cantidad_resultados }} resultado{{ cantidad_resultados|pluralize }} para “{{ busqueda_pago }}”
                         {% else %}
-                            Mostrando los últimos {{ cantidad_resultados }} pagos. Usá el buscador para encontrar pagos anteriores.
+                            Mostrando los últimos {{ cantidad_resultados }} pagos. La búsqueda incluye pagos anteriores.
                         {% endif %}
                     </span>
-                    {% if busqueda_pago %}
-                    <a href="{% url 'pagos:nueva_devolucion' %}" class="search-clear">Limpiar búsqueda</a>
-                    {% endif %}
                 </div>
             </div>
 
             <form method="POST" id="form-devolucion">
                 {% csrf_token %}
-                <input type="hidden" name="busqueda_pago" value="{{ busqueda_pago }}">
+                <input type="hidden" id="busqueda_pago_actual" name="busqueda_pago" value="{{ busqueda_pago }}">
                 <input type="hidden" name="next" value="{{ initial.next }}">
                 <input type="hidden" name="patient_id" id="patient_id" value="{{ initial.patient_id }}">
                 <input type="hidden" name="appointment_id" id="appointment_id" value="{{ initial.appointment_id }}">
@@ -94,7 +94,7 @@
 
                 <div class="grid">
                     <div class="group full">
-                        <label>Pago original (obligatorio)</label>
+                        <label for="pago_original_id">Seleccioná el pago</label>
                         <select name="pago_original_id" id="pago_original_id" class="control" required>
                             <option value="">Seleccionar pago original</option>
                             {% for pago in pagos_recientes %}
@@ -237,6 +237,13 @@
 <script>
 (function(){
     const select = document.getElementById('pago_original_id');
+    const searchForm = document.getElementById('buscar-pagos');
+    const searchInput = document.getElementById('buscar_pago');
+    const searchStatus = document.getElementById('resultados-pagos');
+    const appliedSearch = document.getElementById('busqueda_pago_actual');
+    let searchTimer;
+    let searchRequest;
+
     const paciente = document.getElementById('paciente');
     const monto = document.getElementById('monto');
     const patientId = document.getElementById('patient_id');
@@ -371,6 +378,64 @@
         montoHelp.textContent = 'Máximo disponible para esta devolución: ' + money.format(disponible);
         validarMonto();
     }
+
+    async function buscarPagos() {
+        const query = searchInput.value.trim();
+        const request = new AbortController();
+        searchRequest = request;
+        searchStatus.textContent = 'Buscando pagos…';
+
+        const url = new URL(searchForm.action);
+        url.search = new URLSearchParams({ buscar_pago: query });
+
+        try {
+            const response = await fetch(url, {
+                signal: request.signal,
+                cache: 'no-store',
+            });
+            if (!response.ok) throw new Error('Error al buscar pagos');
+
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const results = page.getElementById(select.id);
+            const status = page.getElementById(searchStatus.id);
+            if (!results || !status) throw new Error('Resultados no disponibles');
+            if (request.signal.aborted) return;
+
+            const selectedPayment = select.value;
+            select.replaceChildren(...results.options);
+            const matchingPayment = Array.from(select.options).find(
+                option => option.value === selectedPayment && !option.disabled
+            );
+            select.value = matchingPayment ? selectedPayment : '';
+
+            if (selectedPayment && !matchingPayment) {
+                paciente.value = '';
+                patientId.value = '';
+                appointmentId.value = '';
+                protesisId.value = '';
+                monto.value = '';
+            }
+            aplicarPago(false);
+            appliedSearch.value = query;
+            searchStatus.textContent = status.textContent.trim();
+        } catch (error) {
+            if (!request.signal.aborted) {
+                searchStatus.textContent = 'No se pudo actualizar la lista. Probá buscar de nuevo.';
+            }
+        }
+    }
+
+    function programarBusqueda(delay) {
+        clearTimeout(searchTimer);
+        searchRequest?.abort();
+        searchTimer = setTimeout(buscarPagos, delay);
+    }
+
+    searchInput.addEventListener('input', function(){ programarBusqueda(300); });
+    searchForm.addEventListener('submit', function(event){
+        event.preventDefault();
+        programarBusqueda(0);
+    });
 
     select.addEventListener('change', function(){ aplicarPago(true); });
     tipoDevolucion.addEventListener('change', function(){ actualizarNotaCredito(select.options[select.selectedIndex]); });

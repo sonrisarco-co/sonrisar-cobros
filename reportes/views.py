@@ -6,7 +6,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 from urllib.parse import quote
 from calendar import monthrange
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 import datetime as datetime_module
 
@@ -359,10 +359,13 @@ def selector(request):
     if bloqueo:
         return bloqueo
 
-    years = range(2023, datetime.now().year + 1)
+    hoy = timezone.localdate()
+    years = range(2025, hoy.year + 1)
     meses = list(enumerate(MESES_ES))[1:]
 
     return render(request, "reportes/selector.html", {
         "years": years,
-        "meses": meses
+        "meses": meses,
+        "year_actual": hoy.year,
+        "mes_actual": hoy.month,
     })

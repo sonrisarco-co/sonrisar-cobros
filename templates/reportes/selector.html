@@ -501,7 +501,7 @@
 
                             {% for y in years %}
 
-                                <option value="{{ y }}">
+                                <option value="{{ y }}"{% if y == year_actual %} selected{% endif %}>
                                     {{ y }}
                                 </option>
 
@@ -527,7 +527,7 @@
 
                             {% for n, nombre in meses %}
 
-                                <option value="{{ n }}">
+                                <option value="{{ n }}"{% if n == mes_actual %} selected{% endif %}>
                                     {{ nombre }}
                                 </option>
 

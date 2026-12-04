@@ -163,7 +163,7 @@
                             <span>Monto</span>
 
                             <strong class="green">
-                                ${{ pago.monto|floatformat:2 }}
+                                ${% if solo_cfe %}{{ pago.monto_fiscal|floatformat:2 }}{% else %}{{ pago.monto|floatformat:2 }}{% endif %}
                             </strong>
                         </div>
 
@@ -206,7 +206,9 @@
                         <div class="hp-row">
                             <span>Fiscal</span>
 
-                            {% if pago.cfe_solicitado %}
+                            {% if pago.comprobante_agrupado_id %}
+                                <strong>Cobro agrupado #{{ pago.comprobante_agrupado_id }}</strong>
+                            {% elif pago.cfe_solicitado %}
                                 <strong class="
                                     {% if pago.cfe_estado == 'emitido' %}
                                         cfe-emitido
@@ -229,6 +231,9 @@
 
                         {% if pago.cfe_solicitado %}
                         <div class="hp-fiscal-detail">
+                            {% if pago.cobro_agrupado_id %}
+                                Cobro agrupado #{{ pago.pk }} · Total CFE ${{ pago.monto_fiscal|floatformat:2 }} ·
+                            {% endif %}
                             Neto ${{ pago.monto_neto_cfe|floatformat:2 }}
                             · IVA {{ pago.tasa_iva_cfe|floatformat:0 }}%
                             ${{ pago.monto_iva_cfe|floatformat:2 }}
@@ -293,7 +298,7 @@
                         </div>
                         {% endif %}
 
-                        {% if pago.cfe_estado == 'emitido' and not pago.nc_numero and not pago.nc_cfe_id %}
+                        {% if pago.cfe_estado == 'emitido' and not pago.nc_numero and not pago.nc_cfe_id and not pago.cobro_agrupado_id %}
                         <form method="POST"
                               action="{% url 'pagos:facture_anular_pago_sandbox' pago.id %}"
                               class="hp-cfe-form"

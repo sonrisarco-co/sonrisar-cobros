@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Cobro agrupado | Sonrisar{% endblock %}
+{% block extra_css %}
+<style>
+    .cobro-agrupado { max-width: 780px; margin: 2rem auto; padding: 1rem; }
+    .cobro-agrupado table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; }
+    .cobro-agrupado th, .cobro-agrupado td { padding: .65rem; text-align: left; border-bottom: 1px solid #d4e7e5; }
+    .cobro-agrupado td:last-child, .cobro-agrupado th:last-child { text-align: right; }
+    .cobro-agrupado .campo { margin: 1rem 0; }
+    .cobro-agrupado .campo label { display: block; margin-bottom: .4rem; }
+    .cobro-agrupado select, .cobro-agrupado input[type=text] { width: 100%; padding: .65rem; }
+    .cobro-agrupado [role=alert] { color: #962c25; }
+</style>
+{% endblock %}
+{% block content %}
+<section class="cobro-agrupado">
+    <h1 class="h3">Cobro agrupado</h1>
+    {% if pago_registrado %}
+        <p>Cobro agrupado #{{ pago_registrado.pk }} registrado por ${{ total|floatformat:2 }}.</p>
+        {% if cfe_ok %}
+            <p>{{ detalle }}</p>
+            <a class="btn btn-primary" href="{% url 'pagos:facture_pdf_pago' pago_registrado.pk %}">Abrir e-Ticket</a>
+        {% elif solicitar %}
+            <p role="alert">El cobro está registrado. Verificá la emisión en el facturador antes de volver a emitir. {{ detalle }}</p>
+        {% endif %}
+        {% if next %}<a class="btn btn-outline-secondary" href="{{ next }}">Volver a la agenda</a>{% endif %}
+        <a class="btn btn-outline-secondary" href="{% url 'pagos:historial' %}">Ver historial</a>
+    {% else %}
+    {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Paciente</th><th>Concepto</th><th>Importe</th></tr></thead>
+            <tbody>
+                {% for cita in citas %}
+                <tr><td>{{ cita.paciente }}</td><td>{{ cita.concepto }}</td><td>${{ cita.monto|floatformat:2 }}</td></tr>
+                {% endfor %}
+            </tbody>
+            <tfoot><tr><th colspan="2">Total del cobro</th><th>${{ total|floatformat:2 }}</th></tr></tfoot>
+        </table>
+    </div>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="seleccion" value="{{ seleccion }}">
+        <div class="campo">
+            <label for="metodo" class="form-label">Medio de pago</label>
+            <select id="metodo" name="metodo" class="form-select" required>
+                {% for valor, etiqueta in metodos %}
+                <option value="{{ valor }}"{% if valor == metodo %} selected{% endif %}>{{ etiqueta }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-check mb-3">
+            <input class="form-check-input" id="solicitar_cfe" type="checkbox" name="solicitar_cfe"{% if solicitar %} checked{% endif %}>
+            <label class="form-check-label" for="solicitar_cfe">Emitir un solo e-Ticket por el total</label>
+        </div>
+        <div class="campo">
+            <label for="receptor" class="form-label">Nombre del receptor del e-Ticket</label>
+            <input type="text" class="form-control" id="receptor" name="receptor" maxlength="100" value="{{ receptor }}">
+        </div>
+        <button class="btn btn-primary" type="submit">Registrar cobro agrupado</button>
+        {% if next %}<a class="btn btn-outline-secondary" href="{{ next }}">Volver a la agenda</a>{% endif %}
+    </form>
+    {% endif %}
+</section>
+{% endblock %}

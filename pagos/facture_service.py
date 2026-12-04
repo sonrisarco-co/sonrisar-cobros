@@ -252,7 +252,10 @@ def construir_payload_eticket(pago):
     cfg = _validar_configuracion_basica()
 
     fecha_emision = timezone.localdate()
-    monto = float(pago.monto)
+    monto = float(pago.monto_fiscal)
+    aplicaciones = [pago]
+    if pago.cobro_agrupado_id:
+        aplicaciones.extend(pago.aplicaciones_agrupadas.order_by("pk"))
 
     id_medio_pago, glosa_medio_pago = (
         _medio_pago_facture(pago)
@@ -285,17 +288,15 @@ def construir_payload_eticket(pago):
             },
             "detalles": [
                 {
-                    "numeroLineaDetalle": 1,
+                    "numeroLineaDetalle": linea,
                     "indicadorFacturacion": 2,
-                    "nombreItem": (
-                        pago.concepto
-                        or "Servicio odontológico"
-                    ),
+                    "nombreItem": aplicacion.concepto or "Servicio odontológico",
                     "cantidad": 1,
                     "unidadMedida": "N/A",
-                    "precioUnitario": monto,
-                    "montoItem": monto,
+                    "precioUnitario": float(aplicacion.monto),
+                    "montoItem": float(aplicacion.monto),
                 }
+                for linea, aplicacion in enumerate(aplicaciones, 1)
             ],
             "mediosPago": [
                 {
@@ -318,7 +319,9 @@ def construir_payload_eticket(pago):
 
     # El nombre del paciente se imprime como nombre del receptor.
     # No inventar documentos ni usar patient_id como idCliente de Facture.
-    nombre_paciente = (pago.paciente or "").strip()
+    nombre_paciente = (
+        pago.receptor_agrupado if pago.cobro_agrupado_id else pago.paciente
+    ).strip()
     if nombre_paciente:
         payload["cfe"]["receptor"] = {
             "razonSocial": nombre_paciente,

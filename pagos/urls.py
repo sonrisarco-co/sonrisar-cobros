@@ -4,6 +4,7 @@ from . import views
 app_name = "pagos"
 
 urlpatterns = [
+    path("agrupado/", views.cobro_agrupado, name="agrupado"),
     path("nuevo/", views.nuevo_pago, name="nuevo"),
     path("historial/", views.historial, name="historial"),
 

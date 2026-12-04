@@ -119,6 +119,18 @@ class Pago(models.Model):
 
     fecha = models.DateTimeField(default=timezone.now)
 
+    cobro_agrupado_id = models.UUIDField(null=True, blank=True, unique=True)
+    comprobante_agrupado = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="aplicaciones_agrupadas",
+    )
+    monto_agrupado = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    receptor_agrupado = models.CharField(max_length=100, blank=True)
+
+    @property
+    def monto_fiscal(self):
+        return self.monto_agrupado if self.monto_agrupado is not None else self.monto
+
     @property
     def metodo_detallado(self):
         if self.metodo == self.TARJETA:
@@ -134,8 +146,8 @@ class Pago(models.Model):
         tasa = self.tasa_iva_cfe or Decimal("0.00")
         divisor = Decimal("1.00") + (tasa / Decimal("100.00"))
         if divisor == 0:
-            return self.monto
-        return (self.monto / divisor).quantize(
+            return self.monto_fiscal
+        return (self.monto_fiscal / divisor).quantize(
             Decimal("0.01"),
             rounding=ROUND_HALF_UP
         )
@@ -143,7 +155,7 @@ class Pago(models.Model):
     @property
     def monto_iva_cfe(self):
         """IVA incluido en el monto final."""
-        return (self.monto - self.monto_neto_cfe).quantize(
+        return (self.monto_fiscal - self.monto_neto_cfe).quantize(
             Decimal("0.01"),
             rounding=ROUND_HALF_UP
         )

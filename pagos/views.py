@@ -289,6 +289,130 @@ def nuevo_pago(request):
     })
 
 
+def cobro_agrupado(request):
+    from uuid import UUID, uuid4
+
+    from django.core import signing
+    from django.core.exceptions import ValidationError
+    from django.forms import DecimalField
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    importe = DecimalField(min_value=Decimal("0.01"), max_digits=10, decimal_places=2)
+    sello = "pagos.cobro-agrupado"
+    metodos = [
+        (Pago.EFECTIVO, "Efectivo"),
+        (Pago.TARJETA_DEBITO, "Débito"),
+        (Pago.TARJETA_CREDITO, "Crédito"),
+        (Pago.TRANSFERENCIA, "Transferencia"),
+    ]
+    try:
+        if request.method == "POST":
+            token = request.POST.get("seleccion", "")
+            seleccion = signing.loads(token, salt=sello, max_age=3600)
+        else:
+            seleccion = {
+                "citas": json.loads(request.GET.get("citas", "[]")),
+                "next": request.GET.get("next", ""),
+                "id": str(uuid4()),
+            }
+            token = signing.dumps(seleccion, salt=sello)
+        grupo_id = UUID(seleccion["id"])
+        citas = seleccion["citas"]
+        if not 2 <= len(citas) <= 30:
+            raise ValueError
+        ids = [int(cita["id"]) for cita in citas]
+        if len(ids) != len(set(ids)) or min(ids) < 1:
+            raise ValueError
+        for cita in citas:
+            cita["monto"] = importe.clean(cita["monto"])
+            cita["maximo"] = importe.clean(cita["maximo"])
+            if cita["monto"] > cita["maximo"] or int(cita["patient_id"]) < 1:
+                raise ValueError
+            if len(cita["paciente"]) > 100 or len(cita["concepto"]) > 200:
+                raise ValueError
+        total = importe.clean(sum(cita["monto"] for cita in citas))
+    except (ValueError, TypeError, KeyError, ValidationError, signing.BadSignature):
+        messages.error(request, "Volvé a seleccionar entre 2 y 30 citas con saldo pendiente desde Agenda del día.")
+        return redirect("caja:tablero")
+
+    next_url = seleccion["next"]
+    pro_host = urlsplit(getattr(settings, "SONRISAR_PRO_BASE_URL", "https://sonrisar-pro-1.onrender.com")).netloc
+    hosts = {pro_host}
+    if settings.DEBUG:
+        hosts.add("127.0.0.1:8000")
+    if not url_has_allowed_host_and_scheme(next_url, hosts, require_https=not settings.DEBUG):
+        next_url = ""
+
+    metodo = request.POST.get("metodo", Pago.TARJETA_DEBITO)
+    solicitar = request.POST.get("solicitar_cfe") == "on"
+    receptor = request.POST.get("receptor", "").strip()
+    error = ""
+    if request.method == "POST":
+        if metodo not in dict(metodos) or len(receptor) > 100:
+            error = "Revisá el medio de pago y los datos del receptor."
+        elif solicitar and not receptor:
+            error = "Ingresá el nombre del receptor del e-Ticket."
+        else:
+            tipo_tarjeta = metodo if metodo in dict(Pago.TIPOS_TARJETA) else ""
+            caja = CashSession.obtener_caja_del_dia()
+            with transaction.atomic():
+                caja = CashSession.objects.select_for_update().get(pk=caja.pk)
+                principal = Pago.objects.filter(cobro_agrupado_id=grupo_id).first()
+                if principal:
+                    messages.info(request, "Este cobro agrupado ya está registrado. Revisá su estado en Historial.")
+                    return redirect("pagos:historial")
+                pagados = {
+                    fila["appointment_id"]: fila["total"]
+                    for fila in Pago.objects.filter(appointment_id__in=ids)
+                    .order_by().values("appointment_id").annotate(total=Sum("monto"))
+                }
+                if caja.estado != CashSession.Status.ABIERTA:
+                    error = "La caja del día está cerrada."
+                elif any(
+                    cita["monto"] + pagados.get(int(cita["id"]), 0) > cita["maximo"]
+                    for cita in citas
+                ):
+                    error = "Cambió el saldo de una cita. Volvé a la agenda y revisá la selección."
+                else:
+                    datos = {
+                        "caja": caja,
+                        "metodo": Pago.TARJETA if tipo_tarjeta else metodo,
+                        "tipo_tarjeta": tipo_tarjeta,
+                        "fecha": timezone.now(),
+                    }
+                    aplicaciones = [
+                        Pago(
+                            appointment_id=int(cita["id"]), patient_id=int(cita["patient_id"]),
+                            paciente=cita["paciente"], concepto=cita["concepto"],
+                            monto=cita["monto"], **datos,
+                        )
+                        for cita in citas
+                    ]
+                    principal, *resto = aplicaciones
+                    principal.cobro_agrupado_id = grupo_id
+                    principal.monto_agrupado = total
+                    principal.receptor_agrupado = receptor
+                    principal.cfe_solicitado = solicitar
+                    if solicitar:
+                        principal.cfe_estado = Pago.CFE_PENDIENTE
+                    principal.save()
+                    for pago in resto:
+                        pago.comprobante_agrupado = principal
+                    Pago.objects.bulk_create(resto)
+            if not error:
+                ok, detalle = _emitir_cfe_y_guardar(principal) if solicitar else (None, "")
+                return render(request, "pagos/cobro_agrupado.html", {
+                    "pago_registrado": principal, "total": total, "next": next_url,
+                    "cfe_ok": ok, "detalle": detalle, "solicitar": solicitar,
+                })
+
+    return render(request, "pagos/cobro_agrupado.html", {
+        "citas": citas, "total": total, "seleccion": token, "metodos": metodos,
+        "metodo": metodo, "solicitar": solicitar, "receptor": receptor,
+        "next": next_url, "error": error,
+    })
+
+
 def recibo_pago(request, pago_id):
     pago = get_object_or_404(Pago, id=pago_id)
     ci = request.GET.get("ci", "").strip()
@@ -396,7 +520,7 @@ def historial(request):
             if salida in ("planilla", "excel"):
                 pagos_planilla = pagos_qs.prefetch_related(None).only(
                     "fecha", "cfe_fecha_emision", "cfe_tipo", "cfe_serie", "cfe_numero",
-                    "metodo", "tipo_tarjeta", "tasa_iva_cfe", "monto",
+                    "metodo", "tipo_tarjeta", "tasa_iva_cfe", "monto", "monto_agrupado",
                 ).iterator(chunk_size=1000)
                 if salida == "excel":
                     return descargar_planilla_cfe(pagos_planilla)
@@ -1069,6 +1193,9 @@ def nueva_devolucion(request):
                 request,
                 "Selecciona un método de devolución válido."
             )
+
+        elif solicitar_nc and (pago_original.cobro_agrupado_id or pago_original.comprobante_agrupado_id):
+            messages.error(request, "Gestioná la nota de crédito de este cobro agrupado desde el facturador.")
 
         elif solicitar_nc and (
             pago_original.cfe_estado != Pago.CFE_EMITIDO
@@ -2550,6 +2677,10 @@ def facture_anular_pago_sandbox(request, pago_id):
         raise Http404
 
     pago = get_object_or_404(Pago, id=pago_id)
+
+    if pago.cobro_agrupado_id or pago.comprobante_agrupado_id:
+        messages.error(request, "La anulación individual no está disponible para cobros agrupados.")
+        return redirect("pagos:historial")
 
     if pago.cfe_estado != Pago.CFE_EMITIDO:
         messages.warning(

@@ -24,7 +24,7 @@ def filas_planilla_cfe(pagos):
             pago.tasa_iva_cfe,
             pago.monto_neto_cfe,
             pago.monto_iva_cfe,
-            pago.monto,
+            pago.monto_fiscal,
         )
 
 

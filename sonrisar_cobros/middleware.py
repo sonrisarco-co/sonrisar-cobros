@@ -1,4 +1,5 @@
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.shortcuts import redirect
@@ -27,7 +28,8 @@ class AccessControlMiddleware:
     def __call__(self, request):
         if not request.path.startswith(self.EXEMPT_PREFIXES) and not request.user.is_authenticated:
             login_url = reverse("acceso_login")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
+            query = urlencode({"next": request.get_full_path()})
+            return redirect(f"{login_url}?{query}")
 
         if (request.user.is_authenticated
                 and not request.path.startswith("/admin/")

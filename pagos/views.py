@@ -640,6 +640,7 @@ def _pago_to_dict(pago):
         "tipo_tarjeta": pago.tipo_tarjeta or "",
         "concepto": pago.concepto or "",
         "fecha": localtime(pago.fecha).strftime("%d/%m/%Y %H:%M"),
+        "es_agrupado": bool(pago.cobro_agrupado_id or pago.comprobante_agrupado_id),
         "appointment_id": pago.appointment_id,
         "patient_id": pago.patient_id,
         "tipo_pago": "sena" if _es_sena(pago.concepto) else "pagado",

@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% load l10n %}
 {% block title %}Cobro agrupado | Sonrisar{% endblock %}
 {% block extra_css %}
 <style>
-    .cobro-agrupado { max-width: 780px; margin: 2rem auto; padding: 1rem; }
+    .cobro-agrupado { max-width: 960px; margin: 2rem auto; padding: 1rem; }
     .cobro-agrupado table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; }
     .cobro-agrupado th, .cobro-agrupado td { padding: .65rem; text-align: left; border-bottom: 1px solid #d4e7e5; }
     .cobro-agrupado td:last-child, .cobro-agrupado th:last-child { text-align: right; }
@@ -10,6 +11,20 @@
     .cobro-agrupado .campo label { display: block; margin-bottom: .4rem; }
     .cobro-agrupado select, .cobro-agrupado input[type=text] { width: 100%; padding: .65rem; }
     .cobro-agrupado [role=alert] { color: #962c25; }
+    .cobro-agrupado .table-responsive { overflow-x: auto; }
+    .cobro-agrupado .money { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .cobro-agrupado .monto-input { box-sizing: border-box; width: 130px; padding: .6rem .7rem; border: 1px solid #a7d9d6; border-radius: 7px; font: inherit; text-align: right; color: #173f3c; background: #fff; }
+    .cobro-agrupado .monto-input:focus { outline: 2px solid #26aba5; outline-offset: 2px; }
+    .cobro-agrupado .monto-input:invalid { border-color: #c45757; }
+    .cobro-agrupado .importe-error { display: block; font-size: .78rem; max-width: 160px; white-space: normal; margin-top: .3rem; }
+    .cobro-agrupado .restante { color: #9a5638; }
+    .cobro-agrupado tfoot { background: #eef9f8; color: #155e59; }
+    .cobro-agrupado .group-help { color: #55736f; margin: .4rem 0 1.2rem; }
+    .cobro-agrupado .group-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin-top: 1.35rem; }
+    .cobro-agrupado .group-actions .btn { display: inline-block; box-sizing: border-box; padding: .7rem 1rem; border: 1px solid #16827c; border-radius: 8px; text-decoration: none; font: inherit; font-weight: 650; cursor: pointer; }
+    .cobro-agrupado .group-actions .btn-primary { background: #16827c; color: #fff; }
+    .cobro-agrupado .group-actions .btn-outline-secondary { color: #16827c; background: #fff; }
+    .cobro-agrupado .group-actions button:disabled { opacity: .55; cursor: not-allowed; }
 </style>
 {% endblock %}
 {% block content %}
@@ -27,20 +42,32 @@
         <a class="btn btn-outline-secondary" href="{% url 'pagos:historial' %}">Ver historial</a>
     {% else %}
     {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
-    <div class="table-responsive">
-        <table class="table">
-            <thead><tr><th>Paciente</th><th>Concepto</th><th>Importe</th></tr></thead>
-            <tbody>
-                {% for cita in citas %}
-                <tr><td>{{ cita.paciente }}</td><td>{{ cita.concepto }}</td><td>${{ cita.monto|floatformat:2 }}</td></tr>
-                {% endfor %}
-            </tbody>
-            <tfoot><tr><th colspan="2">Total del cobro</th><th>${{ total|floatformat:2 }}</th></tr></tfoot>
-        </table>
-    </div>
-    <form method="post">
+    <p class="group-help">Ingresá cuánto se abona de cada cita. El resto seguirá pendiente.</p>
+    <form method="post" id="group-payment-form">
         {% csrf_token %}
         <input type="hidden" name="seleccion" value="{{ seleccion }}">
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Paciente</th><th>Concepto</th><th class="money">Pendiente</th><th class="money">A cobrar</th><th class="money">Resta</th></tr></thead>
+            <tbody>
+                {% for cita in citas %}
+                <tr class="group-payment-row">
+                    <td>{{ cita.paciente }}</td><td>{{ cita.concepto }}</td>
+                    <td class="money">${{ cita.pendiente|floatformat:2 }}</td>
+                    <td class="money">
+                        <input type="number" name="monto_{{ cita.id|unlocalize }}" class="monto-input"
+                               aria-label="Importe a cobrar por {{ cita.concepto }} de {{ cita.paciente }}"
+                               min="0.01" max="{{ cita.pendiente|unlocalize }}" step="0.01"
+                               inputmode="decimal" value="{{ cita.monto_input }}" required>
+                        {% if cita.error_monto %}<small class="importe-error" role="alert">{{ cita.error_monto }}</small>{% endif %}
+                    </td>
+                    <td class="money restante" data-restante>{% if cita.restante != None %}${{ cita.restante|floatformat:2 }}{% else %}—{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot><tr><th colspan="3">Total del cobro</th><th class="money" id="group-total" aria-live="polite">{% if total != None %}${{ total|floatformat:2 }}{% else %}—{% endif %}</th><th class="money" id="group-restante"></th></tr></tfoot>
+        </table>
+    </div>
         <div class="campo">
             <label for="metodo" class="form-label">Medio de pago</label>
             <select id="metodo" name="metodo" class="form-select" required>
@@ -57,9 +84,51 @@
             <label for="receptor" class="form-label">Nombre del receptor del e-Ticket</label>
             <input type="text" class="form-control" id="receptor" name="receptor" maxlength="100" value="{{ receptor }}">
         </div>
-        <button class="btn btn-primary" type="submit">Registrar cobro agrupado</button>
-        {% if next %}<a class="btn btn-outline-secondary" href="{{ next }}">Volver a la agenda</a>{% endif %}
+        <div class="group-actions">
+            <button class="btn btn-primary" type="submit" id="group-submit">Registrar cobro agrupado</button>
+            {% if next %}<a class="btn btn-outline-secondary" href="{{ next }}">Volver a la agenda</a>{% endif %}
+        </div>
     </form>
     {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const form = document.getElementById('group-payment-form');
+    if (!form) return;
+    const rows = [...form.querySelectorAll('.group-payment-row')];
+    const total = document.getElementById('group-total');
+    const restante = document.getElementById('group-restante');
+    const submit = document.getElementById('group-submit');
+    const money = new Intl.NumberFormat('es-UY', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const pesos = cents => '$ ' + money.format(cents / 100);
+    function update() {
+        let cobro = 0, pendiente = 0, valido = true;
+        rows.forEach(row => {
+            const input = row.querySelector('.monto-input');
+            const saldo = row.querySelector('[data-restante]');
+            const max = Math.round(Number(input.max) * 100);
+            const monto = Math.round(input.valueAsNumber * 100);
+            if (!input.validity.valid || !Number.isFinite(monto) || monto < 1 || monto > max) {
+                saldo.textContent = '—';
+                valido = false;
+                return;
+            }
+            cobro += monto;
+            pendiente += max - monto;
+            saldo.textContent = pesos(max - monto);
+        });
+        // El campo monetario del servidor admite hasta ocho enteros y dos decimales.
+        if (cobro > 9999999999) valido = false;
+        total.textContent = valido ? pesos(cobro) : '—';
+        restante.textContent = valido ? pesos(pendiente) : '—';
+        submit.disabled = !valido;
+    }
+    form.addEventListener('input', update);
+    window.addEventListener('pageshow', update);
+    update();
+})();
+</script>
 {% endblock %}

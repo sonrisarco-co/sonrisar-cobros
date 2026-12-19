@@ -4,6 +4,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from .models import Pago
 from django.core.paginator import Paginator
+from django.core.exceptions import ValidationError
 from django.db.models import F, Sum, Q, Prefetch
 from django.db import transaction, IntegrityError
 from collections import OrderedDict
@@ -289,11 +290,40 @@ def nuevo_pago(request):
     })
 
 
+def _importes_cobro_agrupado(citas, post, importe):
+    """Lee importes editables sin permitir superar el pendiente firmado."""
+    valido = True
+    for cita in citas:
+        pendiente = cita["monto"]
+        cita["pendiente"] = pendiente
+        valores = post.getlist(f'monto_{int(cita["id"])}') if post is not None else [format(pendiente, ".2f")]
+        valor = valores[0] if len(valores) == 1 else ""
+        cita["monto_input"] = valor[:32]
+        cita["error_monto"] = ""
+        try:
+            if len(valor) > 32:
+                raise ValueError
+            elegido = importe.clean(valor)
+            if elegido > pendiente:
+                raise ValueError
+            cita["monto"] = elegido
+            cita["restante"] = pendiente - elegido
+        except (ValueError, ValidationError):
+            valido = False
+            cita["error_monto"] = "Ingresá un importe mayor a cero y que no supere el pendiente."
+            cita["restante"] = None
+    if not valido:
+        return None
+    try:
+        return importe.clean(sum(cita["monto"] for cita in citas))
+    except ValidationError:
+        return None
+
+
 def cobro_agrupado(request):
     from uuid import UUID, uuid4
 
     from django.core import signing
-    from django.core.exceptions import ValidationError
     from django.forms import DecimalField
     from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -330,7 +360,7 @@ def cobro_agrupado(request):
                 raise ValueError
             if len(cita["paciente"]) > 100 or len(cita["concepto"]) > 200:
                 raise ValueError
-        total = importe.clean(sum(cita["monto"] for cita in citas))
+        importe.clean(sum(cita["monto"] for cita in citas))
     except (ValueError, TypeError, KeyError, ValidationError, signing.BadSignature):
         messages.error(request, "Volvé a seleccionar entre 2 y 30 citas con saldo pendiente desde Agenda del día.")
         return redirect("caja:tablero")
@@ -346,9 +376,12 @@ def cobro_agrupado(request):
     metodo = request.POST.get("metodo", Pago.TARJETA_DEBITO)
     solicitar = request.POST.get("solicitar_cfe") == "on"
     receptor = request.POST.get("receptor", "").strip()
+    total = _importes_cobro_agrupado(citas, request.POST if request.method == "POST" else None, importe)
     error = ""
     if request.method == "POST":
-        if metodo not in dict(metodos) or len(receptor) > 100:
+        if total is None:
+            error = "Revisá los importes de las citas. No se registró ningún pago."
+        elif metodo not in dict(metodos) or len(receptor) > 100:
             error = "Revisá el medio de pago y los datos del receptor."
         elif solicitar and not receptor:
             error = "Ingresá el nombre del receptor del e-Ticket."

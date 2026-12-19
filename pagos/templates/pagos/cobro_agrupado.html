@@ -25,22 +25,98 @@
     .cobro-agrupado .group-actions .btn-primary { background: #16827c; color: #fff; }
     .cobro-agrupado .group-actions .btn-outline-secondary { color: #16827c; background: #fff; }
     .cobro-agrupado .group-actions button:disabled { opacity: .55; cursor: not-allowed; }
+
+    /* Confirmación: aislada del formulario y los importes editables. */
+    .cobro-agrupado.group-confirmation-page { max-width: 660px; margin: clamp(1.5rem, 5vw, 3.5rem) auto; padding: 0; }
+    .group-confirmation { background: #fff; border: 1px solid #dbe9e7; border-radius: 22px; box-shadow: 0 12px 40px rgba(19, 69, 66, .07); padding: clamp(1.35rem, 4vw, 2.25rem); }
+    .group-confirmation-header { display: flex; align-items: center; gap: 16px; margin-bottom: 1.5rem; }
+    .group-confirmation-check { flex: 0 0 58px; width: 58px; height: 58px; border-radius: 50%; background: #e5f7f4; color: #16827c; display: grid; place-items: center; font-size: 28px; font-weight: 700; line-height: 1; }
+    .group-confirmation-heading { min-width: 0; }
+    .group-confirmation-heading h1 { font-size: clamp(1.25rem, 4vw, 1.65rem); line-height: 1.25; font-weight: 680; color: #183b39; letter-spacing: -.025em; }
+    .group-confirmation-heading p { color: #607471; font-size: .9rem; line-height: 1.45; margin-top: 5px; }
+    .group-confirmation-amount { display: flex; flex-direction: column; align-items: center; text-align: center; border: 1px solid #d7efeb; border-radius: 15px; background: #f0faf8; padding: 1.5rem .75rem; gap: .35rem; }
+    .group-confirmation-amount span { font-size: .88rem; font-weight: 600; color: #46716c; }
+    .group-confirmation-amount strong { font-size: clamp(1.9rem, 6vw, 2.65rem); font-variant-numeric: tabular-nums; line-height: 1.2; font-weight: 720; color: #12766e; letter-spacing: -.035em; overflow-wrap: anywhere; max-width: 100%; }
+    .group-confirmation-details { display: flex; flex-direction: column; margin: 1.3rem 0 1.5rem; }
+    .group-confirmation-details > div { display: flex; justify-content: space-between; align-items: baseline; gap: .9rem; padding: .8rem 0; border-bottom: 1px solid #e8efee; }
+    .group-confirmation-details dt { flex: 0 0 auto; color: #607471; font-size: .87rem; }
+    .group-confirmation-details dd { min-width: 0; color: #263e3c; font-size: .94rem; font-weight: 620; text-align: right; overflow-wrap: anywhere; }
+    .group-confirmation .group-confirmation-warning[role=alert] { background: #fff8ed; border: 1px solid #f1ddbc; border-radius: 11px; color: #885318; padding: .95rem 1rem; margin: 0 0 1.25rem; font-size: .87rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .group-confirmation-warning strong { display: block; margin-bottom: .25rem; font-size: .94rem; }
+    .group-confirmation-warning p + p { margin-top: .5rem; }
+    .group-confirmation-actions { display: flex; align-items: stretch; gap: .7rem; flex-wrap: wrap; }
+    .group-confirmation-actions .group-confirmation-button { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 45px; padding: .75rem .95rem; border: 1px solid #bddad7; border-radius: 10px; text-decoration: none; font-size: .9rem; font-weight: 650; line-height: 1.2; text-align: center; color: #146c66; background: #fff; transition: background-color .15s, border-color .15s; }
+    .group-confirmation-actions .group-confirmation-button:hover { background: #f0faf8; border-color: #91c9c3; }
+    .group-confirmation-actions .group-confirmation-primary { background: #16827c; border-color: #16827c; color: #fff; }
+    .group-confirmation-actions .group-confirmation-primary:hover { background: #126f69; border-color: #126f69; }
+    .group-confirmation-actions .group-confirmation-button:focus-visible { outline: 2px solid #16827c; outline-offset: 3px; }
+    @media (max-width: 480px) {
+        .group-confirmation { border-radius: 16px; }
+        .group-confirmation-header { gap: 12px; }
+        .group-confirmation-check { flex-basis: 46px; width: 46px; height: 46px; font-size: 24px; }
+        .group-confirmation-actions .group-confirmation-button { flex-basis: 100%; }
+    }
 </style>
 {% endblock %}
 {% block content %}
-<section class="cobro-agrupado">
-    <h1 class="h3">Cobro agrupado</h1>
+<section class="cobro-agrupado{% if pago_registrado %} group-confirmation-page{% endif %}">
     {% if pago_registrado %}
-        <p>Cobro agrupado #{{ pago_registrado.pk }} registrado por ${{ total|floatformat:2 }}.</p>
-        {% if cfe_ok %}
-            <p>{{ detalle }}</p>
-            <a class="btn btn-primary" href="{% url 'pagos:facture_pdf_pago' pago_registrado.pk %}">Abrir e-Ticket</a>
-        {% elif solicitar %}
-            <p role="alert">El cobro está registrado. Verificá la emisión en el facturador antes de volver a emitir. {{ detalle }}</p>
-        {% endif %}
-        {% if next %}<a class="btn btn-outline-secondary" href="{{ next }}">Volver a la agenda</a>{% endif %}
-        <a class="btn btn-outline-secondary" href="{% url 'pagos:historial' %}">Ver historial</a>
+        <article class="group-confirmation" aria-labelledby="group-confirmation-title">
+            <header class="group-confirmation-header">
+                <span class="group-confirmation-check" aria-hidden="true">✓</span>
+                <div class="group-confirmation-heading">
+                    <h1 id="group-confirmation-title">Cobro agrupado registrado</h1>
+                    <p>El pago se guardó correctamente.</p>
+                </div>
+            </header>
+
+            <div class="group-confirmation-amount">
+                <span>Total cobrado</span>
+                <strong>$ {{ total|floatformat:"2g" }}</strong>
+            </div>
+
+            <dl class="group-confirmation-details">
+                <div>
+                    <dt>Operación</dt>
+                    <dd>#{{ pago_registrado.pk|unlocalize }}</dd>
+                </div>
+                <div>
+                    <dt>Medio de pago</dt>
+                    <dd>{{ pago_registrado.metodo_detallado }}</dd>
+                </div>
+                {% if cfe_ok %}
+                <div>
+                    <dt>Comprobante</dt>
+                    <dd>{{ detalle }}</dd>
+                </div>
+                {% elif not solicitar %}
+                <div>
+                    <dt>Comprobante</dt>
+                    <dd>No solicitado</dd>
+                </div>
+                {% endif %}
+            </dl>
+
+            {% if solicitar and not cfe_ok %}
+            <div class="group-confirmation-warning" role="alert">
+                <strong>Comprobante a verificar</strong>
+                <p>El cobro está registrado. Verificá la emisión en el facturador antes de volver a emitir.</p>
+                {% if detalle %}<p>{{ detalle }}</p>{% endif %}
+            </div>
+            {% endif %}
+
+            <nav class="group-confirmation-actions" aria-label="Acciones del cobro">
+                {% if cfe_ok %}
+                <a class="group-confirmation-button group-confirmation-primary" href="{% url 'pagos:facture_pdf_pago' pago_registrado.pk %}">Abrir e-Ticket</a>
+                {% endif %}
+                {% if next %}
+                <a class="group-confirmation-button{% if not cfe_ok %} group-confirmation-primary{% endif %}" href="{{ next }}">Volver a la agenda</a>
+                {% endif %}
+                <a class="group-confirmation-button{% if not cfe_ok and not next %} group-confirmation-primary{% endif %}" href="{% url 'pagos:historial' %}">Ver historial</a>
+            </nav>
+        </article>
     {% else %}
+    <h1 class="h3">Cobro agrupado</h1>
     {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
     <p class="group-help">Ingresá cuánto se abona de cada cita. El resto seguirá pendiente.</p>
     <form method="post" id="group-payment-form">

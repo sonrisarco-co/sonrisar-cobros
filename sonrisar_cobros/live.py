@@ -32,6 +32,8 @@ LIVE_PAGES = {
     "pagos:compra_proveedor_detalle",
     "pagos:horas_recepcionista",
     "reportes:reporte_mensual",
+    "reportes:ingresos_diarios",
+    "reportes:ingresos_anuales",
 }
 # These views consume a one-use PIN grant when opening the page.
 PIN_ON_RELOAD = {"caja:cerradas", "caja:movimientos_financieros", "caja:historial_arqueos"}

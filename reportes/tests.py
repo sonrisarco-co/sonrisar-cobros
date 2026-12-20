@@ -79,3 +79,47 @@ class IngresosDiariosTests(TestCase):
         self.assertEqual(pdf["Content-Type"], "application/pdf")
         contenido = b"".join(pdf.streaming_content)
         self.assertIn(b"/Count 1", contenido)
+
+
+class ActualizacionMultiusuarioTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user(username="actualizacion"))
+        self.revision_url = reverse("cobros_live_revision")
+
+    def test_revision_requiere_sesion_y_detecta_altas_cambios_y_bajas(self):
+        from django.test import Client
+        self.assertEqual(Client().get(self.revision_url).status_code, 302)
+        response = self.client.get(self.revision_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json()), {"revision"})
+        self.assertIn("no-store", response["Cache-Control"])
+        inicial = response.json()["revision"]
+        pago = Pago.objects.create(monto=Decimal("12.00"), metodo=Pago.EFECTIVO)
+        alta = self.client.get(self.revision_url).json()["revision"]
+        self.assertNotEqual(inicial, alta)
+        Pago.objects.filter(pk=pago.pk).update(monto=Decimal("15.00"))
+        cambio = self.client.get(self.revision_url).json()["revision"]
+        self.assertNotEqual(alta, cambio)
+        pago.delete()
+        self.assertNotEqual(cambio, self.client.get(self.revision_url).json()["revision"])
+
+    def test_ingresos_diarios_y_anuales_generan_estado_solo_con_pin(self):
+        for name in ("reportes:ingresos_diarios", "reportes:ingresos_anuales"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 302)
+        sesion = self.client.session
+        sesion["finanzas_pin_ok"] = True
+        sesion.save()
+        for name in ("reportes:ingresos_diarios", "reportes:ingresos_anuales"):
+            respuesta = self.client.get(reverse(name))
+            self.assertContains(respuesta, 'id="cobros-live-status"', count=1)
+            self.assertContains(respuesta, 'data-manual="false"')
+        pdf = self.client.get(reverse("reportes:ingresos_anuales"), {"year": 2024, "formato": "pdf"})
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertFalse(hasattr(pdf.wsgi_request, "cobros_live_revision"))
+        pdf.close()
+
+    def test_pantallas_con_pin_de_un_uso_no_se_recargan_automaticamente(self):
+        from sonrisar_cobros.live import LIVE_PAGES, PIN_ON_RELOAD
+        for name in ("caja:cerradas", "caja:movimientos_financieros", "caja:historial_arqueos"):
+            self.assertIn(name, LIVE_PAGES)
+            self.assertIn(name, PIN_ON_RELOAD)

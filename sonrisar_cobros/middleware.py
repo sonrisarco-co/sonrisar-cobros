@@ -44,6 +44,10 @@ class AccessControlMiddleware:
     def process_view(self, request, view_func, view_args, view_kwargs):
         view_name = request.resolver_match.view_name
         if request.method == "GET" and request.user.is_authenticated and view_name in LIVE_PAGES:
+            # Export responses are not live HTML pages.
+            if ((view_name == "reportes:ingresos_anuales" and request.GET.get("formato") == "pdf")
+                    or (view_name == "pagos:historial" and request.GET.get("salida") in {"planilla", "excel"})):
+                return
             # Capture the revision before the view reads the financial records.
             request.cobros_live_revision = current_revision()
             request.cobros_live_manual = view_name in PIN_ON_RELOAD

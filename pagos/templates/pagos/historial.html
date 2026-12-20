@@ -116,7 +116,7 @@
         <!-- MESES -->
         {% for mes, pagos_del_mes in pagos_por_mes.items %}
 
-        <section class="hp-month-card">
+        <section class="hp-month-card" id="live-month-{{ mes|slugify }}" data-live-anchor>
 
             <div class="hp-month-title">
 
@@ -132,13 +132,13 @@
             </div>
 
             <!-- SCROLL INTERNO -->
-            <div class="hp-month-scroll">
+            <div class="hp-month-scroll" id="live-month-scroll-{{ mes|slugify }}">
 
                 <div class="hp-grid">
 
                     {% for pago in pagos_del_mes %}
 
-                    <div class="hp-payment-card">
+                    <div class="hp-payment-card" id="live-pago-{{ pago.pk }}" data-live-anchor>
 
                         <div class="hp-card-top">
 
